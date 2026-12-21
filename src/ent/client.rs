@@ -306,9 +306,16 @@ impl EntClient {
         decoder(rep, chemin).await
     }
 
-    /// Télécharge un contenu binaire (pièce jointe, document).
-    pub async fn telecharger(&self, chemin: &str) -> Result<(Vec<u8>, Option<String>)> {
-        let rep = self
+    /// Télécharge un contenu binaire (pièce jointe, document) d'au plus
+    /// `taille_max` octets. Un fichier plus gros est refusé dès l'en-tête
+    /// `Content-Length`, ou dès que la lecture dépasse la limite : il n'est
+    /// jamais chargé en entier en mémoire.
+    pub async fn telecharger(
+        &self,
+        chemin: &str,
+        taille_max: usize,
+    ) -> Result<(Vec<u8>, Option<String>)> {
+        let mut rep = self
             .requete::<(), ()>(Method::GET, chemin, None, Corps::Aucun)
             .await?;
         let type_mime = rep
@@ -316,7 +323,19 @@ impl EntClient {
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        Ok((rep.bytes().await?.to_vec(), type_mime))
+        if let Some(annonce) = rep.content_length()
+            && annonce > taille_max as u64
+        {
+            return Err(trop_volumineux(Some(annonce), taille_max));
+        }
+        let mut octets = Vec::new();
+        while let Some(morceau) = rep.chunk().await? {
+            if octets.len() + morceau.len() > taille_max {
+                return Err(trop_volumineux(None, taille_max));
+            }
+            octets.extend_from_slice(&morceau);
+        }
+        Ok((octets, type_mime))
     }
 
     /// Ferme la session côté ENT, puis en rouvre une aussitôt : l'outil `deconnexion` sert
@@ -397,6 +416,16 @@ fn exige_une_action(cible: &str) -> bool {
     .any(|m| cible.contains(m))
 }
 
+fn trop_volumineux(taille: Option<u64>, taille_max: usize) -> EntError {
+    let detail = match taille {
+        Some(t) => format!("{t} octets, maximum {taille_max}"),
+        None => format!("plus de {taille_max} octets"),
+    };
+    EntError::Invalide(
+        format!("fichier trop volumineux ({detail}) : téléchargez-le depuis l'ENT").into(),
+    )
+}
+
 fn verifier(rep: Response, chemin: &str) -> Result<Response> {
     let status = rep.status();
     if status.is_success() {
@@ -475,6 +504,18 @@ mod tests {
             false
         ));
         Ok(())
+    }
+
+    #[test]
+    fn message_fichier_trop_volumineux() {
+        assert_eq!(
+            trop_volumineux(Some(20), 10).to_string(),
+            "fichier trop volumineux (20 octets, maximum 10) : téléchargez-le depuis l'ENT"
+        );
+        assert_eq!(
+            trop_volumineux(None, 10).to_string(),
+            "fichier trop volumineux (plus de 10 octets) : téléchargez-le depuis l'ENT"
+        );
     }
 
     #[test]

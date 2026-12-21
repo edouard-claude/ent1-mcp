@@ -689,7 +689,7 @@ impl Ent1Server {
             "/attachment/",
             &p.piece_jointe_id,
         ])?;
-        let (octets, mime) = self.ent.telecharger(&c).await?;
+        let (octets, mime) = self.ent.telecharger(&c, super::TAILLE_MAX_FICHIER).await?;
         Ok(Json(fichier_sortant(p.piece_jointe_id, &octets, mime)?))
     }
 

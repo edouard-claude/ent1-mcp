@@ -130,7 +130,7 @@ impl Ent1Server {
     )]
     async fn documents_telecharger(&self, Parameters(p): Parameters<IdParams>) -> Sortie<Fichier> {
         let c = chemin(&["/workspace/document/", &p.id])?;
-        let (octets, mime) = self.ent.telecharger(&c).await?;
+        let (octets, mime) = self.ent.telecharger(&c, super::TAILLE_MAX_FICHIER).await?;
         Ok(Json(fichier_sortant(p.id, &octets, mime)?))
     }
 
