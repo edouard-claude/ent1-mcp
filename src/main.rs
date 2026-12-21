@@ -187,11 +187,42 @@ async fn servir_http(
 
     axum::serve(ecouteur, app)
         .with_graceful_shutdown(async move {
-            let _ = tokio::signal::ctrl_c().await;
+            signal_arret().await;
             arret.cancel();
         })
         .await?;
     Ok(())
+}
+
+/// Attend Ctrl+C ou, sous Unix, SIGTERM : c'est le signal qu'envoient
+/// `docker stop` et Kubernetes. Dans l'image, le binaire tourne en PID 1 :
+/// sans gestionnaire, le noyau ignore SIGTERM et le conteneur n'est arrêté
+/// que par SIGKILL, au bout du délai de grâce.
+async fn signal_arret() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminaison = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sigterm) => {
+                sigterm.recv().await;
+            }
+            Err(e) => {
+                tracing::warn!("gestionnaire SIGTERM indisponible : {e}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminaison = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminaison => {}
+    }
+    tracing::info!("arrêt demandé, fermeture du serveur");
 }
 
 async fn verifier_jeton(
