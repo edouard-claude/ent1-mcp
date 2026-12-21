@@ -1,0 +1,19 @@
+# Mises à jour hebdomadaires des actions épinglées par commit et des
+# dépendances Rust, regroupées pour limiter le nombre de pull requests.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        update-types: [minor, patch]
